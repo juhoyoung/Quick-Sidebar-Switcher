@@ -102,8 +102,15 @@ class SidebarTabFilterItem(PropertyGroup):
     name: StringProperty()
     use: BoolProperty(default=False)
 
+DEFAULT_CATEGORY_NAME = "Category"
+
+def ensure_category_name(self, context):
+    # An empty name would draw a blank submenu in the popup
+    if not self.name.strip():
+        self.name = DEFAULT_CATEGORY_NAME
+
 class SidebarCategory(PropertyGroup):
-    name: StringProperty(name="Name", default="Category")
+    name: StringProperty(name="Name", default=DEFAULT_CATEGORY_NAME, update=ensure_category_name)
     tabs: CollectionProperty(type=SidebarTabFilterItem)
 
 def tag_preferences_dirty(self, context):
@@ -216,6 +223,7 @@ class PREFERENCES_OT_refresh_tab_filters(Operator):
             bl_item.name = tab
             bl_item.use = bl_state.get(tab, False)
 
+        context.preferences.is_dirty = True
         return {'FINISHED'}
 
 class PREFERENCES_OT_clear_tab_filters(Operator):
@@ -231,6 +239,7 @@ class PREFERENCES_OT_clear_tab_filters(Operator):
 
         if settings.filter_mode == 'WHITELIST': settings.whitelist_tabs.clear()
         elif settings.filter_mode == 'BLACKLIST': settings.blacklist_tabs.clear()
+        context.preferences.is_dirty = True
         return {'FINISHED'}
 
 class PREFERENCES_OT_refresh_category_tabs(Operator):
@@ -267,6 +276,7 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
         default='ALPHABETICAL',
     )
     popup_columns: IntProperty(name="Popup Columns", default=2, min=1, max=6)
+    category_popup_columns: IntProperty(name="Category Popup Columns", default=1, min=1, max=6)
 
     settings_section: EnumProperty(
         name="Settings Section",
@@ -356,8 +366,12 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
         row.label(text="Tab Sort Order:")
         row.prop(self, "tab_sort_order", text="")
         row = box.row()
-        row.label(text="Popup Columns:")
+        row.label(text="Popup Columns (Without Categories):")
         row.prop(self, "popup_columns", text="")
+        row = box.row()
+        row.label(text="Popup Columns (With Categories):")
+        row.prop(self, "category_popup_columns", text="")
+
     def draw_category_section_ui(self, layout, context):
         # 4. Category Settings
         box = layout.box()

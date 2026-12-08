@@ -42,7 +42,7 @@ class SidebarCategoryMenu:
     def draw(self, context):
         layout = self.layout
         layout.operator_context = 'INVOKE_REGION_WIN'
-        columns = context.preferences.addons[__package__].preferences.popup_columns
+        columns = context.preferences.addons[__package__].preferences.category_popup_columns
         if columns > 1:
             layout = layout.column_flow(columns=columns)
         for tab in get_category_tabs(context, self.category_index):
