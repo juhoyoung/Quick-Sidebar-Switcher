@@ -13,6 +13,8 @@ FILE_ID = "quick_sidebar_switcher"
 FORMAT_VERSION = 1
 # "settings_section" only records which preferences tab is shown
 SKIP_PROPERTIES = {"rna_type", "bl_idname", "settings_section"}
+# Unchecked filter/category tabs change nothing; "Fetch Current Tabs" lists them again
+CHECKED_ONLY_ITEM_TYPES = {"SidebarTabFilterItem"}
 
 # Order matters: "map_type" decides the valid "type" items, which decide the valid "value" items.
 KEYMAP_ITEM_ATTRIBUTES = (
@@ -31,6 +33,8 @@ def group_to_data(group):
             continue
         value = getattr(group, prop.identifier)
         if prop.type == 'COLLECTION':
+            if prop.fixed_type.identifier in CHECKED_ONLY_ITEM_TYPES:
+                value = [item for item in value if item.use]
             value = [group_to_data(item) for item in value]
         elif prop.type == 'POINTER':
             value = group_to_data(value)
@@ -74,9 +78,15 @@ def get_user_shortcuts(context):
     return shortcuts
 
 
+def get_keymap_item_attributes(kmi):
+    """Return the attributes this Blender version has, in order ("hyper" does not exist in 4.2)."""
+    properties = kmi.bl_rna.properties
+    return [attr for attr in KEYMAP_ITEM_ATTRIBUTES if attr in properties]
+
+
 def shortcuts_to_data(context):
     return {
-        name: {attr: getattr(kmi, attr) for attr in KEYMAP_ITEM_ATTRIBUTES}
+        name: {attr: getattr(kmi, attr) for attr in get_keymap_item_attributes(kmi)}
         for name, kmi in get_user_shortcuts(context).items()
     }
 
@@ -90,7 +100,7 @@ def shortcuts_from_data(context, data):
         kmi_data = data.get(name, {})
         if not isinstance(kmi_data, dict):
             raise TypeError(f"shortcut '{name}' is invalid")
-        for attr in KEYMAP_ITEM_ATTRIBUTES:
+        for attr in get_keymap_item_attributes(kmi):
             if attr in kmi_data:
                 setattr(kmi, attr, kmi_data[attr])
     return [km.name for km, _ in keymap.addon_keymaps

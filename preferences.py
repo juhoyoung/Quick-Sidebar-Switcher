@@ -1,6 +1,6 @@
 # preferences.py
 import bpy
-from bpy.types import AddonPreferences, Operator, PropertyGroup
+from bpy.types import AddonPreferences, Operator, PropertyGroup, UIList
 from bpy.props import StringProperty, BoolProperty, EnumProperty, IntProperty, CollectionProperty, PointerProperty
 from bl_ui.generic_ui_list import draw_ui_list
 
@@ -112,6 +112,11 @@ def ensure_category_name(self, context):
 class SidebarCategory(PropertyGroup):
     name: StringProperty(name="Name", default=DEFAULT_CATEGORY_NAME, update=ensure_category_name)
     tabs: CollectionProperty(type=SidebarTabFilterItem)
+
+class PREFERENCES_UL_sidebar_categories(UIList):
+    # Blender 4.2's UI_UL_list draws a name that is still the property default as blank
+    def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
+        layout.prop(item, "name", text="", emboss=False, translate=False)
 
 def tag_preferences_dirty(self, context):
     # Blender's list operators do not mark the preferences as changed, but always set the active index.
@@ -405,6 +410,7 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
         draw_ui_list(
             box,
             context,
+            class_name="PREFERENCES_UL_sidebar_categories",
             unique_id=f"quick_sidebar_switcher_categories_{editor_type}",
             list_path=f"{settings_path}.categories",
             active_index_path=f"{settings_path}.active_category_index",
@@ -458,6 +464,7 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
 classes = (
     SidebarTabFilterItem,
     SidebarCategory,
+    PREFERENCES_UL_sidebar_categories,
     EditorFilterSettings,
     PREFERENCES_OT_refresh_tab_filters,
     PREFERENCES_OT_clear_tab_filters,
