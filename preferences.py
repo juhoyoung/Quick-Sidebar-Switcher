@@ -1,10 +1,10 @@
 # preferences.py
 import bpy
-from bpy.types import AddonPreferences, Operator, PropertyGroup
+from bpy.types import AddonPreferences, Operator, PropertyGroup, UIList
 from bpy.props import StringProperty, BoolProperty, EnumProperty, IntProperty, CollectionProperty, PointerProperty
 from bl_ui.generic_ui_list import draw_ui_list
 
-from .common import discover_sidebar_tabs
+from .common import RECENT_TABS_LIMIT, discover_sidebar_tabs, get_tabs_hidden_by_filter
 
 # ------------------------------------------------------------------------
 # UI Drawing Functions
@@ -102,9 +102,21 @@ class SidebarTabFilterItem(PropertyGroup):
     name: StringProperty()
     use: BoolProperty(default=False)
 
+DEFAULT_CATEGORY_NAME = "Category"
+
+def ensure_category_name(self, context):
+    # An empty name would draw a blank submenu in the popup
+    if not self.name.strip():
+        self.name = DEFAULT_CATEGORY_NAME
+
 class SidebarCategory(PropertyGroup):
-    name: StringProperty(name="Name", default="Category")
+    name: StringProperty(name="Name", default=DEFAULT_CATEGORY_NAME, update=ensure_category_name)
     tabs: CollectionProperty(type=SidebarTabFilterItem)
+
+class PREFERENCES_UL_sidebar_categories(UIList):
+    # Blender 4.2's UI_UL_list draws a name that is still the property default as blank
+    def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
+        layout.prop(item, "name", text="", emboss=False, translate=False)
 
 def tag_preferences_dirty(self, context):
     # Blender's list operators do not mark the preferences as changed, but always set the active index.
@@ -216,6 +228,7 @@ class PREFERENCES_OT_refresh_tab_filters(Operator):
             bl_item.name = tab
             bl_item.use = bl_state.get(tab, False)
 
+        context.preferences.is_dirty = True
         return {'FINISHED'}
 
 class PREFERENCES_OT_clear_tab_filters(Operator):
@@ -231,6 +244,7 @@ class PREFERENCES_OT_clear_tab_filters(Operator):
 
         if settings.filter_mode == 'WHITELIST': settings.whitelist_tabs.clear()
         elif settings.filter_mode == 'BLACKLIST': settings.blacklist_tabs.clear()
+        context.preferences.is_dirty = True
         return {'FINISHED'}
 
 class PREFERENCES_OT_refresh_category_tabs(Operator):
@@ -267,6 +281,18 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
         default='ALPHABETICAL',
     )
     popup_columns: IntProperty(name="Popup Columns", default=2, min=1, max=6)
+    category_popup_columns: IntProperty(name="Category Popup Columns", default=1, min=1, max=6)
+    use_categories: BoolProperty(
+        name="Use Categories",
+        description="Group tabs into categories in the popup. Turning this off keeps the categories",
+        default=True,
+    )
+    show_recent_tabs: BoolProperty(
+        name="Show Recent Tabs",
+        description="List the most recently used tabs at the top of the popup",
+        default=False,
+    )
+    recent_tabs_count: IntProperty(name="Recent Tabs", default=3, min=1, max=RECENT_TABS_LIMIT)
 
     settings_section: EnumProperty(
         name="Settings Section",
@@ -356,12 +382,26 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
         row.label(text="Tab Sort Order:")
         row.prop(self, "tab_sort_order", text="")
         row = box.row()
-        row.label(text="Popup Columns:")
+        row.label(text="Popup Columns (Without Categories):")
         row.prop(self, "popup_columns", text="")
+        row = box.row()
+        row.prop(self, "use_categories")
+        row = box.row()
+        row.active = self.use_categories
+        row.label(text="Popup Columns (With Categories):")
+        row.prop(self, "category_popup_columns", text="")
+        row = box.row()
+        row.prop(self, "show_recent_tabs")
+        sub = row.row()
+        sub.active = self.show_recent_tabs
+        sub.prop(self, "recent_tabs_count")
+
     def draw_category_section_ui(self, layout, context):
         # 4. Category Settings
         box = layout.box()
         box.label(text="Category Settings (Per Editor Type)", icon='OUTLINER_COLLECTION')
+        if not self.use_categories:
+            box.label(text="Categories are turned off in the Display settings.", icon='INFO')
         for settings_attr, title, editor_type in EDITOR_SECTIONS:
             self.draw_category_ui(box, context, settings_attr, title, editor_type)
 
@@ -380,6 +420,7 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
         draw_ui_list(
             box,
             context,
+            class_name="PREFERENCES_UL_sidebar_categories",
             unique_id=f"quick_sidebar_switcher_categories_{editor_type}",
             list_path=f"{settings_path}.categories",
             active_index_path=f"{settings_path}.active_category_index",
@@ -392,8 +433,16 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
         box.prop(category, "name")
         box.operator("preferences.refresh_category_tabs", icon='FILE_REFRESH').editor_type = editor_type
         if len(category.tabs) > 0:
-            flow = box.box().column_flow(columns=3)
-            for item in category.tabs: flow.prop(item, "use", text=item.name, translate=False)
+            hidden = get_tabs_hidden_by_filter(settings, [item.name for item in category.tabs])
+            tabs_box = box.box()
+            if hidden:
+                tabs_box.label(text="Dimmed tabs are hidden by this editor's filter and do not appear in the popup.", icon='INFO')
+            flow = tabs_box.column_flow(columns=3)
+            for item in category.tabs:
+                # Still selectable, so the assignment applies once the filter changes
+                row = flow.row()
+                row.active = item.name not in hidden
+                row.prop(item, "use", text=item.name, translate=False)
         else:
             box.label(text="Click 'Fetch Current Tabs' to load available tabs.", icon='INFO')
 
@@ -425,6 +474,7 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
 classes = (
     SidebarTabFilterItem,
     SidebarCategory,
+    PREFERENCES_UL_sidebar_categories,
     EditorFilterSettings,
     PREFERENCES_OT_refresh_tab_filters,
     PREFERENCES_OT_clear_tab_filters,

@@ -1,7 +1,7 @@
 # operators.py
 import bpy
 from bpy.types import Operator, Menu
-from .common import update_tabs, get_visible_tabs, switch_tab_logic, open_sidebar_tab_popup
+from .common import update_tabs, get_visible_tabs, get_recent_tabs, switch_tab_logic, open_sidebar_tab_popup
 
 # ------------------------------------------------------------------------
 # Base Abstract Classes (Template Factory Pattern)
@@ -64,8 +64,9 @@ class BaseSidebarTabMenuOp:
         update_tabs(context, space_type)
 
         menu_name = self.MENU_NAME
-        settings = context.preferences.addons[__package__].preferences.get_editor_settings(space_type)
-        category_count = len(settings.categories) if settings else 0
+        prefs = context.preferences.addons[__package__].preferences
+        settings = prefs.get_editor_settings(space_type)
+        category_count = len(settings.categories) if settings and prefs.use_categories else 0
         if category_count:
             from .categories import WM_MT_sidebar_categories, ensure_category_menus
 
@@ -101,6 +102,20 @@ class BaseSidebarTabSearchOp:
         context.window_manager.invoke_search_popup(self)
         return {'RUNNING_MODAL'}
 
+def draw_recent_tabs(layout, context, space_type, operator_id):
+    """Draw the recently used tabs above the tab list, when enabled."""
+    tabs = get_recent_tabs(context, space_type)
+    if not tabs:
+        return
+    # Always a single column: in a menu, a multi-column block pushes the next
+    # multi-column block (the tab list) under its last column.
+    col = layout.column()
+    col.operator_context = 'INVOKE_REGION_WIN'
+    col.label(text="Recent", icon='TIME')
+    for tab in tabs:
+        col.operator(operator_id, text=tab).tab_name = tab
+    col.separator()
+
 class BaseSidebarTabMenu:
     """Abstract class for drawing the uniform menu interface."""
     SPACE_TYPE = None
@@ -126,6 +141,9 @@ class BaseSidebarTabMenu:
             columns = 2
 
         space_type = self.get_space_type(context)
+        if space_type:
+            draw_recent_tabs(layout, context, space_type, self.OP_SWITCH_NAME)
+
         tabs = get_visible_tabs(context, space_type) if space_type else []
 
         if not tabs:

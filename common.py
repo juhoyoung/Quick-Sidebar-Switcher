@@ -4,6 +4,29 @@ import bpy
 # Dictionary to store tabs per space type dynamically
 CACHED_TABS = {}
 
+# Most recently used tabs per space type, newest first. Kept for the current session only.
+RECENT_TABS = {}
+RECENT_TABS_LIMIT = 10
+
+
+def add_recent_tab(space_type, tab_name):
+    """Move a tab to the front of the editor's recent list."""
+    recent = RECENT_TABS.setdefault(space_type, [])
+    if tab_name in recent:
+        recent.remove(tab_name)
+    recent.insert(0, tab_name)
+    del recent[RECENT_TABS_LIMIT:]
+
+
+def get_recent_tabs(context, space_type):
+    """Return the recent tabs that are still visible, or nothing when the option is off."""
+    prefs = context.preferences.addons[__package__].preferences
+    if not prefs.show_recent_tabs:
+        return []
+    visible = set(get_visible_tabs(context, space_type))
+    recent = [tab for tab in RECENT_TABS.get(space_type, []) if tab in visible]
+    return recent[:prefs.recent_tabs_count]
+
 def get_all_subclasses(cls):
     """Recursively fetch all unique subclasses of a given class."""
     subclasses = set()
@@ -145,6 +168,17 @@ def update_tabs(context, space_type):
     CACHED_TABS[space_type].extend(sorted_tabs)
 
 
+def get_tabs_hidden_by_filter(settings, tabs):
+    """Return the given tabs that the editor's filter removes, using the same rules as update_tabs."""
+    if settings.filter_mode == 'WHITELIST':
+        allowed = {item.name for item in settings.whitelist_tabs if item.use}
+        return {tab for tab in tabs if tab not in allowed}
+    if settings.filter_mode == 'BLACKLIST':
+        blocked = {item.name for item in settings.blacklist_tabs if item.use}
+        return {tab for tab in tabs if tab in blocked}
+    return set()
+
+
 def get_visible_tabs(context, space_type):
     """Return the cached tab list, or update it if empty."""
     if space_type not in CACHED_TABS:
@@ -181,6 +215,7 @@ def open_sidebar_tab_popup(context, space_type, tab_name):
     panels = get_popup_panels(context, space_type, tab_name)
     if not panels:
         return {'CANCELLED'}
+    add_recent_tab(space_type, tab_name)
 
     if len(panels) == 1:
         return bpy.ops.wm.call_panel(
@@ -228,6 +263,7 @@ def switch_tab_logic(context, space_type, tab_name):
             return inner
 
         bpy.app.timers.register(switch_delayed(area, tab_name), first_interval=0.1)
+        add_recent_tab(space_type, tab_name)
         return {'FINISHED'}
 
     region = next((r for r in area.regions if r.type == 'UI'), None)
@@ -239,4 +275,5 @@ def switch_tab_logic(context, space_type, tab_name):
     except (TypeError, AttributeError):
         pass
 
+    add_recent_tab(space_type, tab_name)
     return {'FINISHED'}
