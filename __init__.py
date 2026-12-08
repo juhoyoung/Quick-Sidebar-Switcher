@@ -2,7 +2,7 @@
 bl_info = {
     "name": "Quick Sidebar Switcher",
     "author": "hyeffect55",
-    "version": (1, 4, 2),
+    "version": (1, 5, 0),
     "blender": (5, 0, 1),
     "location": "3D Viewport > Ctrl+Shift+A",
     "description": "Quickly switch between Side Panel tabs with a popup menu",
@@ -15,20 +15,26 @@ import bpy
 from . import common
 from . import operators
 from . import editors
+from . import categories
 from . import preferences
 from . import keymap
+from . import settings_io
 
 def register():
     common.CACHED_TABS.clear()
 
     operators.register()
     editors.register()
+    categories.register()
     preferences.register()
     keymap.register()
+    settings_io.register()
 
 def unregister():
+    settings_io.unregister()
     keymap.unregister()
     preferences.unregister()
+    categories.unregister()
     editors.unregister()
     operators.unregister()
 

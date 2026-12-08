@@ -2,6 +2,7 @@
 import bpy
 from bpy.types import AddonPreferences, Operator, PropertyGroup
 from bpy.props import StringProperty, BoolProperty, EnumProperty, IntProperty, CollectionProperty, PointerProperty
+from bl_ui.generic_ui_list import draw_ui_list
 
 from .common import discover_sidebar_tabs
 
@@ -101,6 +102,14 @@ class SidebarTabFilterItem(PropertyGroup):
     name: StringProperty()
     use: BoolProperty(default=False)
 
+class SidebarCategory(PropertyGroup):
+    name: StringProperty(name="Name", default="Category")
+    tabs: CollectionProperty(type=SidebarTabFilterItem)
+
+def tag_preferences_dirty(self, context):
+    # Blender's list operators do not mark the preferences as changed, but always set the active index.
+    context.preferences.is_dirty = True
+
 class EditorFilterSettings(PropertyGroup):
     filter_mode: EnumProperty(
         name="Tab Filter",
@@ -110,6 +119,59 @@ class EditorFilterSettings(PropertyGroup):
     show_expanded: BoolProperty(name="Show Filter Settings", default=False)
     whitelist_tabs: CollectionProperty(type=SidebarTabFilterItem)
     blacklist_tabs: CollectionProperty(type=SidebarTabFilterItem)
+
+    show_categories_expanded: BoolProperty(name="Show Category Settings", default=False)
+    categories: CollectionProperty(type=SidebarCategory)
+    active_category_index: IntProperty(update=tag_preferences_dirty)
+
+# Settings attribute, title and space type of each editor, in display order
+EDITOR_SECTIONS = (
+    ("view3d_settings", "3D View", 'VIEW_3D'),
+    ("node_settings", "Node Editor", 'NODE_EDITOR'),
+    ("image_settings", "Image / UV Editor", 'IMAGE_EDITOR'),
+    ("dopesheet_settings", "Dopesheet", 'DOPESHEET_EDITOR'),
+    ("graph_settings", "Graph Editor", 'GRAPH_EDITOR'),
+)
+
+def fetch_editor_tabs(context, editor_type):
+    """Discover the sidebar tabs of an editor, polling panels in an open area of that editor."""
+    # Find the correct area and UI region to create a context override
+    target_window = None
+    target_area = None
+    target_region = None
+
+    for window in context.window_manager.windows:
+        for area in window.screen.areas:
+            if area.type == editor_type:
+                target_window = window
+                target_area = area
+                for region in area.regions:
+                    if region.type == 'UI':
+                        target_region = region
+                        break
+                if target_area: break
+        if target_area: break
+
+    # Prepare kwargs for temp_override
+    override_kwargs = {}
+    if target_window and target_area:
+        override_kwargs["window"] = target_window
+        override_kwargs["area"] = target_area
+        if target_region:
+            override_kwargs["region"] = target_region
+
+    tabs_set = set(discover_sidebar_tabs(
+        context,
+        editor_type,
+        override_kwargs=override_kwargs,
+        poll_current_context=False,
+    ))
+
+    # Inject default tabs for Graph Editor so they appear in the UI list
+    if editor_type == 'GRAPH_EDITOR':
+        tabs_set.update(["F-Curve", "Modifiers", "View"])
+
+    return tabs_set
 
 class PREFERENCES_OT_refresh_tab_filters(Operator):
     """Fetch currently available sidebar tabs for a specific editor"""
@@ -123,41 +185,7 @@ class PREFERENCES_OT_refresh_tab_filters(Operator):
         settings = prefs.get_editor_settings(self.editor_type)
         if not settings: return {'CANCELLED'}
 
-        # Find the correct area and UI region to create a context override
-        target_window = None
-        target_area = None
-        target_region = None
-
-        for window in context.window_manager.windows:
-            for area in window.screen.areas:
-                if area.type == self.editor_type:
-                    target_window = window
-                    target_area = area
-                    for region in area.regions:
-                        if region.type == 'UI':
-                            target_region = region
-                            break
-                    if target_area: break
-            if target_area: break
-
-        # Prepare kwargs for temp_override
-        override_kwargs = {}
-        if target_window and target_area:
-            override_kwargs["window"] = target_window
-            override_kwargs["area"] = target_area
-            if target_region:
-                override_kwargs["region"] = target_region
-
-        tabs_set = set(discover_sidebar_tabs(
-            context,
-            self.editor_type,
-            override_kwargs=override_kwargs,
-            poll_current_context=False,
-        ))
-
-        # Inject default tabs for Graph Editor so they appear in the UI list
-        if self.editor_type == 'GRAPH_EDITOR':
-            tabs_set.update(["F-Curve", "Modifiers", "View"])
+        tabs_set = fetch_editor_tabs(context, self.editor_type)
 
         # Store the current user-defined states
         wl_state = {item.name: item.use for item in settings.whitelist_tabs}
@@ -205,6 +233,31 @@ class PREFERENCES_OT_clear_tab_filters(Operator):
         elif settings.filter_mode == 'BLACKLIST': settings.blacklist_tabs.clear()
         return {'FINISHED'}
 
+class PREFERENCES_OT_refresh_category_tabs(Operator):
+    """Fetch currently available sidebar tabs of a specific editor for its categories"""
+    bl_idname = "preferences.refresh_category_tabs"
+    bl_label = "Fetch Current Tabs"
+    editor_type: StringProperty()
+
+    def execute(self, context):
+        prefs = context.preferences.addons[__package__].preferences
+        settings = prefs.get_editor_settings(self.editor_type)
+        if not settings: return {'CANCELLED'}
+
+        tabs_set = fetch_editor_tabs(context, self.editor_type)
+
+        for category in settings.categories:
+            # Keep checked tabs even when their add-on is currently disabled
+            checked = {item.name for item in category.tabs if item.use}
+            category.tabs.clear()
+            for tab in sorted(tabs_set | checked, key=lambda x: x.lower()):
+                item = category.tabs.add()
+                item.name = tab
+                item.use = tab in checked
+
+        context.preferences.is_dirty = True
+        return {'FINISHED'}
+
 class QuickSidebarSwitcherPreferences(AddonPreferences):
     bl_idname = __package__
 
@@ -214,6 +267,17 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
         default='ALPHABETICAL',
     )
     popup_columns: IntProperty(name="Popup Columns", default=2, min=1, max=6)
+
+    settings_section: EnumProperty(
+        name="Settings Section",
+        items=[
+            ('DISPLAY', "Display", ""),
+            ('FILTER', "Filter", ""),
+            ('CATEGORY', "Category", ""),
+            ('KEYMAP', "Keymap", ""),
+        ],
+        default='DISPLAY',
+    )
 
     # Isolated settings storage
     view3d_settings: PointerProperty(type=EditorFilterSettings)
@@ -234,6 +298,22 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
     def draw(self, context):
         layout = self.layout
 
+        # Show only the selected section, like the filter modes of each editor
+        layout.row().prop(self, "settings_section", expand=True)
+
+        if self.settings_section == 'DISPLAY': self.draw_display_ui(layout)
+        elif self.settings_section == 'FILTER': self.draw_filter_ui(layout)
+        elif self.settings_section == 'CATEGORY': self.draw_category_section_ui(layout, context)
+        elif self.settings_section == 'KEYMAP': self.draw_keymap_ui(layout, context)
+
+        layout.separator()
+
+        # 5. Import / Export
+        row = layout.row()
+        row.operator("preferences.import_sidebar_switcher_settings", icon='IMPORT')
+        row.operator("preferences.export_sidebar_switcher_settings", icon='EXPORT')
+
+    def draw_keymap_ui(self, layout, context):
         # 1. Keymap Settings
         box = layout.box()
         box.label(text="Keymap Settings:", icon='KEYINGSET')
@@ -258,8 +338,7 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
         if not found_kmi:
             box.label(text="No shortcuts found in the user keymap.", icon='INFO')
 
-        layout.separator()
-
+    def draw_filter_ui(self, layout):
         # 2. Filter Settings
         box = layout.box()
         box.label(text="Filter Settings (Per Editor Type)", icon='FILTER')
@@ -269,8 +348,7 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
         self.draw_editor_ui(box, self.dopesheet_settings, "Dopesheet", 'DOPESHEET_EDITOR')
         self.draw_editor_ui(box, self.graph_settings, "Graph Editor", 'GRAPH_EDITOR')
 
-        layout.separator()
-
+    def draw_display_ui(self, layout):
         # 3. Display Settings
         box = layout.box()
         box.label(text="Display Settings", icon='PRESET')
@@ -280,6 +358,44 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
         row = box.row()
         row.label(text="Popup Columns:")
         row.prop(self, "popup_columns", text="")
+    def draw_category_section_ui(self, layout, context):
+        # 4. Category Settings
+        box = layout.box()
+        box.label(text="Category Settings (Per Editor Type)", icon='OUTLINER_COLLECTION')
+        for settings_attr, title, editor_type in EDITOR_SECTIONS:
+            self.draw_category_ui(box, context, settings_attr, title, editor_type)
+
+    def draw_category_ui(self, layout, context, settings_attr, title, editor_type):
+        settings = getattr(self, settings_attr)
+        box = layout.box()
+        row = box.row(align=True)
+        icon = 'TRIA_DOWN' if settings.show_categories_expanded else 'TRIA_RIGHT'
+        row.prop(settings, "show_categories_expanded", text="", icon=icon, emboss=False)
+        row.label(text=f"{title} Categories")
+
+        if not settings.show_categories_expanded:
+            return
+
+        settings_path = f'preferences.addons["{__package__}"].preferences.{settings_attr}'
+        draw_ui_list(
+            box,
+            context,
+            unique_id=f"quick_sidebar_switcher_categories_{editor_type}",
+            list_path=f"{settings_path}.categories",
+            active_index_path=f"{settings_path}.active_category_index",
+        )
+
+        if not 0 <= settings.active_category_index < len(settings.categories):
+            return
+
+        category = settings.categories[settings.active_category_index]
+        box.prop(category, "name")
+        box.operator("preferences.refresh_category_tabs", icon='FILE_REFRESH').editor_type = editor_type
+        if len(category.tabs) > 0:
+            flow = box.box().column_flow(columns=3)
+            for item in category.tabs: flow.prop(item, "use", text=item.name, translate=False)
+        else:
+            box.label(text="Click 'Fetch Current Tabs' to load available tabs.", icon='INFO')
 
     def draw_editor_ui(self, layout, settings, title, editor_type):
         box = layout.box()
@@ -308,9 +424,11 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
 
 classes = (
     SidebarTabFilterItem,
+    SidebarCategory,
     EditorFilterSettings,
     PREFERENCES_OT_refresh_tab_filters,
     PREFERENCES_OT_clear_tab_filters,
+    PREFERENCES_OT_refresh_category_tabs,
     QuickSidebarSwitcherPreferences,
 )
 

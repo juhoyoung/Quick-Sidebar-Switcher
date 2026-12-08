@@ -62,7 +62,17 @@ class BaseSidebarTabMenuOp:
             return {'CANCELLED'}
 
         update_tabs(context, space_type)
-        bpy.ops.wm.call_menu(name=self.MENU_NAME)
+
+        menu_name = self.MENU_NAME
+        settings = context.preferences.addons[__package__].preferences.get_editor_settings(space_type)
+        category_count = len(settings.categories) if settings else 0
+        if category_count:
+            from .categories import WM_MT_sidebar_categories, ensure_category_menus
+
+            ensure_category_menus(category_count)
+            menu_name = WM_MT_sidebar_categories.bl_idname
+
+        bpy.ops.wm.call_menu(name=menu_name)
         return {'FINISHED'}
 
 class BaseSidebarTabSearchOp:

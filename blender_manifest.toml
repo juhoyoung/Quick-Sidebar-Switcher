@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "quick_sidebar_switcher"
-version = "1.4.2"
+version = "1.5.0"
 name = "Quick Sidebar Switcher"
 tagline = "Quickly switch N-panel tabs and open panels in a popup"
 maintainer = "hyeffect55 <hyeffect55@gmail.com>"
@@ -13,6 +13,9 @@ tags = ["User Interface"]
 blender_version_min = "5.0.1"
 license = ["SPDX:GPL-3.0-or-later"]
 
+[permissions]
+files = "Import and export add-on settings"
+
 [build]
 paths_exclude_pattern = [
   "__pycache__/",
@@ -20,5 +23,6 @@ paths_exclude_pattern = [
   "*.zip",
   "*.sh",
   "*.bat",
-  "tests/"
+  "tests/",
+  "*.md"
   ]
