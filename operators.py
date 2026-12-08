@@ -64,8 +64,9 @@ class BaseSidebarTabMenuOp:
         update_tabs(context, space_type)
 
         menu_name = self.MENU_NAME
-        settings = context.preferences.addons[__package__].preferences.get_editor_settings(space_type)
-        category_count = len(settings.categories) if settings else 0
+        prefs = context.preferences.addons[__package__].preferences
+        settings = prefs.get_editor_settings(space_type)
+        category_count = len(settings.categories) if settings and prefs.use_categories else 0
         if category_count:
             from .categories import WM_MT_sidebar_categories, ensure_category_menus
 

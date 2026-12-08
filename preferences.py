@@ -282,6 +282,11 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
     )
     popup_columns: IntProperty(name="Popup Columns", default=2, min=1, max=6)
     category_popup_columns: IntProperty(name="Category Popup Columns", default=1, min=1, max=6)
+    use_categories: BoolProperty(
+        name="Use Categories",
+        description="Group tabs into categories in the popup. Turning this off keeps the categories",
+        default=True,
+    )
     show_recent_tabs: BoolProperty(
         name="Show Recent Tabs",
         description="List the most recently used tabs at the top of the popup",
@@ -380,6 +385,9 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
         row.label(text="Popup Columns (Without Categories):")
         row.prop(self, "popup_columns", text="")
         row = box.row()
+        row.prop(self, "use_categories")
+        row = box.row()
+        row.active = self.use_categories
         row.label(text="Popup Columns (With Categories):")
         row.prop(self, "category_popup_columns", text="")
         row = box.row()
@@ -392,6 +400,8 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
         # 4. Category Settings
         box = layout.box()
         box.label(text="Category Settings (Per Editor Type)", icon='OUTLINER_COLLECTION')
+        if not self.use_categories:
+            box.label(text="Categories are turned off in the Display settings.", icon='INFO')
         for settings_attr, title, editor_type in EDITOR_SECTIONS:
             self.draw_category_ui(box, context, settings_attr, title, editor_type)
 
