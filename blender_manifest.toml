@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "quick_sidebar_switcher"
-version = "1.5.0"
+version = "1.5.1"
 name = "Quick Sidebar Switcher"
 tagline = "Quickly switch N-panel tabs and open panels in a popup"
 maintainer = "hyeffect55 <hyeffect55@gmail.com>"

@@ -3,6 +3,7 @@ import bpy
 from bpy.types import Menu
 
 from .common import get_visible_tabs
+from .operators import draw_recent_tabs
 
 # ------------------------------------------------------------------------
 # Category Menus (same structure as Blender's OBJECT_MT_modifier_add)
@@ -69,6 +70,8 @@ class WM_MT_sidebar_categories(Menu):
                 "wm.search_single_menu", text="Search...", icon='VIEWZOOM',
             ).menu_idname = self.bl_idname
             layout.separator()
+            # Also hidden from search, where the same tabs are found in their categories
+            draw_recent_tabs(layout, context, context.area.type, SWITCH_OPERATOR_ID)
 
         layout.operator_context = 'INVOKE_REGION_WIN'
 

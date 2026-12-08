@@ -4,7 +4,7 @@ from bpy.types import AddonPreferences, Operator, PropertyGroup
 from bpy.props import StringProperty, BoolProperty, EnumProperty, IntProperty, CollectionProperty, PointerProperty
 from bl_ui.generic_ui_list import draw_ui_list
 
-from .common import discover_sidebar_tabs
+from .common import RECENT_TABS_LIMIT, discover_sidebar_tabs, get_tabs_hidden_by_filter
 
 # ------------------------------------------------------------------------
 # UI Drawing Functions
@@ -277,6 +277,12 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
     )
     popup_columns: IntProperty(name="Popup Columns", default=2, min=1, max=6)
     category_popup_columns: IntProperty(name="Category Popup Columns", default=1, min=1, max=6)
+    show_recent_tabs: BoolProperty(
+        name="Show Recent Tabs",
+        description="List the most recently used tabs at the top of the popup",
+        default=False,
+    )
+    recent_tabs_count: IntProperty(name="Recent Tabs", default=3, min=1, max=RECENT_TABS_LIMIT)
 
     settings_section: EnumProperty(
         name="Settings Section",
@@ -371,6 +377,11 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
         row = box.row()
         row.label(text="Popup Columns (With Categories):")
         row.prop(self, "category_popup_columns", text="")
+        row = box.row()
+        row.prop(self, "show_recent_tabs")
+        sub = row.row()
+        sub.active = self.show_recent_tabs
+        sub.prop(self, "recent_tabs_count")
 
     def draw_category_section_ui(self, layout, context):
         # 4. Category Settings
@@ -406,8 +417,16 @@ class QuickSidebarSwitcherPreferences(AddonPreferences):
         box.prop(category, "name")
         box.operator("preferences.refresh_category_tabs", icon='FILE_REFRESH').editor_type = editor_type
         if len(category.tabs) > 0:
-            flow = box.box().column_flow(columns=3)
-            for item in category.tabs: flow.prop(item, "use", text=item.name, translate=False)
+            hidden = get_tabs_hidden_by_filter(settings, [item.name for item in category.tabs])
+            tabs_box = box.box()
+            if hidden:
+                tabs_box.label(text="Dimmed tabs are hidden by this editor's filter and do not appear in the popup.", icon='INFO')
+            flow = tabs_box.column_flow(columns=3)
+            for item in category.tabs:
+                # Still selectable, so the assignment applies once the filter changes
+                row = flow.row()
+                row.active = item.name not in hidden
+                row.prop(item, "use", text=item.name, translate=False)
         else:
             box.label(text="Click 'Fetch Current Tabs' to load available tabs.", icon='INFO')
 
